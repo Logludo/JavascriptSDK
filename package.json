@@ -1,0 +1,60 @@
+{
+  "name": "@logludo/sdk",
+  "version": "1.0.0",
+  "description": "Zero-dependency JavaScript and TypeScript telemetry SDK for HTML5, Canvas, WebGL, and web game frameworks (Phaser, PixiJS, Three.js, KAPLAY, Vanilla JS).",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "browser": "./dist/index.mjs",
+  "unpkg": "./dist/logludo.iife.js",
+  "jsdelivr": "./dist/logludo.iife.js",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    },
+    "./esm": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/logludo.esm.js"
+    },
+    "./browser": "./dist/logludo.iife.js",
+    "./iife": "./dist/logludo.iife.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/build.mjs --check",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "logludo",
+    "analytics",
+    "telemetry",
+    "game-analytics",
+    "gamedev",
+    "html5",
+    "webgl",
+    "phaser",
+    "pixijs",
+    "threejs",
+    "kaplay"
+  ],
+  "author": "LogLudo LLC",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=16"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Logludo/JavascriptSDK.git"
+  }
+}
+
