@@ -354,11 +354,11 @@ test("enterScene emits a scene_exit with a duration and is idempotent", async ()
     await new Promise((resolve) => setTimeout(resolve, 220));
 
     sdk.enterScene("level_1");
-    assert.equal(sdk.getQueuedEventCount(), 2); // session_start + scene_exit
+    assert.equal(sdk.getQueuedEventCount(), 3); // session_start + scene_exit + scene_enter
 
     // Re-entering the same scene must not emit another transition
     sdk.enterScene("level_1");
-    assert.equal(sdk.getQueuedEventCount(), 2);
+    assert.equal(sdk.getQueuedEventCount(), 3);
 
     await sdk.flush(true);
 
@@ -370,6 +370,13 @@ test("enterScene emits a scene_exit with a duration and is idempotent", async ()
     assert.equal(exitEvent.payload.next_scene, "level_1");
     assert.equal(exitEvent.payload.is_session_exit, false);
     assert.equal(typeof exitEvent.payload.duration_seconds, "number");
+
+    const enterEvent = events.find((e) => e.payload.action === "scene_enter");
+    assert.ok(enterEvent);
+    assert.equal(enterEvent.event_name, "gameplay");
+    assert.equal(enterEvent.payload.room_name, "level_1");
+    assert.equal(enterEvent.payload.scene_name, "level_1");
+    assert.equal(enterEvent.payload.previous_scene, "menu");
 
     sdk.destroy();
   } finally {

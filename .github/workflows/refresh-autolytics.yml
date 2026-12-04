@@ -1,0 +1,36 @@
+name: Refresh Autolytics SDK bundle
+
+# Autolytics generates `src/sdk/javascript/bundle.json` at deploy time
+# (`[build] command = "node scripts/bundle-sdk.js"`) from this repository's dist/.
+# Without this hook, a new SDK version only reaches newly integrated games after
+# an unrelated Autolytics redeploy.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dist/**"
+      - "src/**"
+      - "scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autolytics-refresh-logludo-sdk
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    if: github.repository == 'Logludo/JavascriptSDK'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Cloudflare deploy hook
+        if: env.DEPLOY_HOOK != ''
+        env:
+          DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_AUTOLYTICS_DEPLOY_HOOK }}
+        run: |
+          echo "Pinging the Autolytics Cloudflare deploy hook..."
+          curl -fsS -X POST "$DEPLOY_HOOK"
+          echo "Done."

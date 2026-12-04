@@ -203,7 +203,7 @@ export declare function captureAndUploadCanvas(params: {
     tileSize?: number;
 }): Promise<boolean>;
 
-export declare const SDK_VERSION = "js-1.0.0";
+export declare const SDK_VERSION = "js-1.0.1";
 export declare const DEFAULT_API_URL = "https://api.logludo.com/v0";
 export declare const GAME_ID_PLACEHOLDER = "__LOGLUDO_INJECT_GAME_ID_HERE__";
 export declare class LogLudoClient {
@@ -257,10 +257,12 @@ export declare class LogLudoClient {
     private _aggregates;
     private _sessionStartTimeMs;
     private _currentSceneName;
+    private _currentSceneExplicit;
     private _sceneEnterTimeMs;
     private _scenePingSent;
     private _lastScenePingMs;
     private _sessionEnded;
+    private _networkWarnedAt;
     private _fpsSamples;
     private _lastRafTime;
     private _rafId;
@@ -272,6 +274,13 @@ export declare class LogLudoClient {
     constructor(initialOptions?: LogLudoOptions);
     private _logRank;
     private _log;
+    /**
+     * Upload failures are expected in flaky networks, `file://` previews, and ad
+     * blockers. They must never spam console.error every flush cycle: log at info
+     * level (dev-only) and at most once per 15 seconds. Events stay buffered and are
+     * retried with exponential backoff by `_markFlushFailed`.
+     */
+    private _warnUploadFailure;
     private _storageKey;
     private _applyOptions;
     configure(options: LogLudoOptions): this;

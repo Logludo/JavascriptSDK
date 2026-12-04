@@ -1,0 +1,111 @@
+name: Publish @logludo/sdk
+
+# Publishing model (see README → "Releasing"):
+#   * Push to `main`  → publishes only when `package.json` version is new.
+#   * Push a `v*` tag → publishes that version (must match `package.json`).
+#   * Manual          → "Run workflow" in the Actions tab.
+#
+# Authentication uses npm Trusted Publishing (OIDC): no long-lived secret.
+# One-time setup: npmjs.com → @logludo/sdk → Settings → Trusted Publisher →
+#   Publisher: GitHub Actions
+#   Organization/User: Logludo
+#   Repository: JavascriptSDK
+#   Workflow filename: publish.yml
+# (Optionally add an `npm` Environment and repeat its name there.)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # required for OIDC trusted publishing + provenance
+
+concurrency:
+  # Never cancel a publish mid-flight, but never run two releases at once either.
+  group: npm-publish-logludo-sdk
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Forks must never publish.
+    if: github.repository == 'Logludo/JavascriptSDK'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: "npm"
+
+      # Node 22 ships npm 10.9; trusted publishing requires npm >= 11.5.1.
+      - name: Upgrade npm
+        run: npm install -g npm@^11
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build artifacts
+        run: npm run build
+
+      # Autolytics clones this repository and reads dist/ from git, so a stale
+      # committed dist/ silently ships an old SDK to every integrated game.
+      - name: Fail if dist/ is stale
+        run: git diff --exit-code -- dist
+
+      - name: Test
+        run: npm test
+
+      - name: Verify tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}"
+            exit 1
+          fi
+
+      - name: Resolve version
+        id: version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          if npm view "@logludo/sdk@$VERSION" version >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "@logludo/sdk@$VERSION is already published — nothing to do."
+            {
+              echo "### Skipped \`@logludo/sdk@$VERSION\`"
+              echo "That version already exists on npm. Bump \`version\` in \`package.json\` to release again."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "@logludo/sdk@$VERSION is new — publishing."
+          fi
+
+      - name: Publish to npm
+        if: steps.version.outputs.publish == 'true'
+        run: npm publish --provenance --access public
+
+      - name: Summarize release
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          VERSION="${{ steps.version.outputs.value }}"
+          {
+            echo "### Published \`@logludo/sdk@$VERSION\`"
+            echo ""
+            echo "- https://www.npmjs.com/package/@logludo/sdk/v/$VERSION"
+            echo "- https://cdn.jsdelivr.net/npm/@logludo/sdk@$VERSION/dist/logludo.iife.js"
+            echo ""
+            echo "Provenance attestation was generated for this tarball."
+          } >> "$GITHUB_STEP_SUMMARY"

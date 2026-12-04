@@ -18,7 +18,7 @@ import type {
   TrackTarget,
 } from "./types";
 
-export const SDK_VERSION = "js-1.0.0";
+export const SDK_VERSION = "js-1.0.1";
 export const DEFAULT_API_URL = "https://api.logludo.com/v0";
 export const GAME_ID_PLACEHOLDER = "__LOGLUDO_INJECT_GAME_ID_HERE__";
 
@@ -201,10 +201,12 @@ export class LogLudoClient {
 
   private _sessionStartTimeMs = Date.now();
   private _currentSceneName = "main";
+  private _currentSceneExplicit = false;
   private _sceneEnterTimeMs = Date.now();
   private _scenePingSent = false;
   private _lastScenePingMs = 0;
   private _sessionEnded = false;
+  private _networkWarnedAt = 0;
 
   private _fpsSamples: number[] = [];
   private _lastRafTime = 0;
@@ -269,6 +271,19 @@ export class LogLudoClient {
     }
   }
 
+  /**
+   * Upload failures are expected in flaky networks, `file://` previews, and ad
+   * blockers. They must never spam console.error every flush cycle: log at info
+   * level (dev-only) and at most once per 15 seconds. Events stay buffered and are
+   * retried with exponential backoff by `_markFlushFailed`.
+   */
+  private _warnUploadFailure(message: string): void {
+    const now = Date.now();
+    if (now - this._networkWarnedAt < 15000) return;
+    this._networkWarnedAt = now;
+    this._log("info", message);
+  }
+
   private _storageKey(name: string): string {
     const gid = isGameIdValid(this._options.gameId) ? this._options.gameId : "default";
     return `${this._options.storagePrefix}_${name}_${gid}`;
@@ -324,6 +339,7 @@ export class LogLudoClient {
     }
     if (typeof options.initialScene === "string" && options.initialScene.trim()) {
       this._currentSceneName = options.initialScene.trim();
+      this._currentSceneExplicit = true;
     }
     if (typeof options.autoFlush === "boolean") {
       this._options.autoFlush = options.autoFlush;
@@ -418,6 +434,7 @@ export class LogLudoClient {
 
     if (!options?.initialScene && typeof document !== "undefined" && document.title) {
       this._currentSceneName = document.title.trim() || "main";
+      this._currentSceneExplicit = false;
     }
 
     const randSuffix = Math.floor(Math.random() * 1_000_000);
@@ -870,17 +887,22 @@ export class LogLudoClient {
   public enterScene(sceneName: string): this {
     if (!this.initialized) this.init();
     const clean = typeof sceneName === "string" ? sceneName.trim() : "";
-    if (!clean || clean === this._currentSceneName) {
+    if (!clean) return this;
+    if (clean === this._currentSceneName) {
+      // Promote an auto-derived (document title / "main") scene to an explicit one so
+      // its duration is tracked from now on.
+      this._currentSceneExplicit = true;
       return this;
     }
 
     const nowMs = Date.now();
+    const previousScene = this._currentSceneName;
     const elapsedSec = Math.max(0, Math.round((nowMs - this._sceneEnterTimeMs) / 100) / 10);
-    if (this._currentSceneName && elapsedSec >= 0.2) {
+    if (this._currentSceneExplicit && previousScene && elapsedSec >= 0.2) {
       this.sendEvent("gameplay", {
         action: "scene_exit",
-        room_name: this._currentSceneName,
-        scene_name: this._currentSceneName,
+        room_name: previousScene,
+        scene_name: previousScene,
         next_scene: clean,
         duration_seconds: elapsedSec,
         is_session_exit: false,
@@ -888,10 +910,20 @@ export class LogLudoClient {
     }
 
     this._currentSceneName = clean;
+    this._currentSceneExplicit = true;
     this._sceneEnterTimeMs = nowMs;
     this._scenePingSent = false;
     this._lastScenePingMs = 0;
     this._activeLinks.clear();
+
+    // Emit an explicit entry event as well: Top Scenes / Time-Spent-by-Scene must
+    // populate even when a player never exits the level (tab closed, crash, run ends).
+    this.sendEvent("gameplay", {
+      action: "scene_enter",
+      room_name: clean,
+      scene_name: clean,
+      previous_scene: previousScene || "",
+    });
 
     if (this._options.autoFlushOnSceneChange) {
       void this.flush(false);
@@ -1737,11 +1769,12 @@ export class LogLudoClient {
         return true;
       }
 
-      this._log("errors", `>> LOGLUDO ERROR: ${res.status} ${res.statusText}`);
+      this._warnUploadFailure(
+        `>> LOGLUDO: Telemetry upload returned ${res.status} ${res.statusText}. Events stay buffered and will retry automatically.`
+      );
       if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-        this._log(
-          "errors",
-          `>> LOGLUDO: Permanent 4xx client error (${res.status}). Discarding rejected batch to prevent retry storm.`
+        this._warnUploadFailure(
+          `>> LOGLUDO: Permanent 4xx response (${res.status}). Discarding the rejected batch to prevent a retry storm.`
         );
         this._clearPending(count);
         return false;
@@ -1768,7 +1801,9 @@ export class LogLudoClient {
           // Fall through to markFlushFailed
         }
       }
-      this._log("errors", ">> LOGLUDO NETWORK ERROR:", err);
+      this._warnUploadFailure(
+        `>> LOGLUDO: Telemetry upload failed (${err instanceof Error ? err.message : String(err)}). Events stay buffered and will retry automatically.`
+      );
       this._markFlushFailed();
       return false;
     }
@@ -1862,7 +1897,7 @@ export class LogLudoClient {
 
     const nowMs = Date.now();
     const sceneElapsedSec = Math.max(0, Math.round((nowMs - this._sceneEnterTimeMs) / 100) / 10);
-    if (this._currentSceneName) {
+    if (this._currentSceneName && this._currentSceneExplicit) {
       this.sendEvent("gameplay", {
         action: "scene_exit",
         room_name: this._currentSceneName,

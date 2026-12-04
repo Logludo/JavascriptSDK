@@ -1,6 +1,6 @@
 {
   "name": "@logludo/sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-dependency JavaScript and TypeScript telemetry SDK for HTML5, Canvas, WebGL, and web game frameworks (Phaser, PixiJS, Three.js, KAPLAY, Vanilla JS).",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -33,7 +33,12 @@
     "build": "node scripts/build.mjs",
     "typecheck": "node scripts/build.mjs --check",
     "test": "node --test test/*.test.mjs",
+    "ci:check-dist": "node scripts/build.mjs && git diff --exit-code -- dist",
     "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3"
   },
   "keywords": [
     "logludo",

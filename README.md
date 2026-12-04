@@ -148,6 +148,7 @@ requestAnimationFrame(loop);
 | `session_start` | `init()` | `app_version`, `sdk_version`, `framework`, `platform`, `client_type`, `os_info`, `device_model`, `domain`, `url`, `days_since_install`, `session_count`, `active_mask`, `test_bucket`, `is_first_session_today` |
 | `session_end` | `pagehide` / `beforeunload` / `destroy()` | `duration_seconds`, `exit_state`, `last_scene`, plus every popped aggregate |
 | `gameplay` (`scene_exit`) | `enterScene()` or session end (≥ 0.2 s in scene) | `room_name`, `scene_name`, `next_scene`, `duration_seconds`, `is_session_exit` |
+| `gameplay` (`scene_enter`) | `enterScene()` | `room_name`, `scene_name`, `previous_scene` |
 | `performance` (`ping`) | 10 s after a scene starts (configurable) | `average_fps`, `min_fps`, `max_fps`, `current_scene`, `memory_mb` when available |
 | `error` (`fatal_crash` / `unhandled_exception`) | Uncaught errors & rejections | `severity`, `message`, `stack_trace`, `current_scene` (persisted and replayed on next boot) |
 
@@ -225,6 +226,23 @@ LOGLUDO.sendEvent("gameplay", {
 await LOGLUDO.captureScene("level_1");
 ```
 
+**Capture scope:** a scene capture reads the pixels of one canvas at its backing-store
+resolution (`canvas.width` × `canvas.height`), because SceneLytics coordinates are
+reported in that same space. The browser cannot read anything the game never paints, so
+a scrolling camera only uploads the visible viewport. If you want a whole-level image,
+render the full level into an offscreen canvas and hand that canvas to the capture:
+
+```js
+const fullLevel = document.createElement("canvas");
+fullLevel.width = world.width;
+fullLevel.height = world.height;
+renderWholeWorld(fullLevel.getContext("2d")); // your own renderer
+await LOGLUDO.captureScene({ sceneName: "level_1", canvas: fullLevel });
+```
+
+Anything larger than the tile size (~3000 px) is sliced into tiles automatically, so
+full-level captures of any size are supported.
+
 ### Funnels, experiments, aggregators
 
 ```js
@@ -252,8 +270,10 @@ LOGLUDO.aggregateAdd("weapon_used", "bow", "frequency");
 ## Build & test
 
 ```bash
+npm install        # installs the local build toolchain (typescript + esbuild)
 npm run build      # typecheck + emit ESM, CJS, IIFE and .d.ts into dist/
 npm run typecheck  # typecheck only
+npm run build && git diff --exit-code -- dist   # alias: npm run ci:check-dist
 npm test           # node:test suite against dist/
 ```
 
@@ -269,6 +289,44 @@ Artifacts produced in `dist/`:
 > The `dist/` folder is committed to this repository so CDN consumers, Autolytics, and
 > one-click dashboard SDK updates never require a build step. Re-run `npm run build` and
 > commit the result before tagging a release.
+
+## Releasing
+
+Publishing is automated by GitHub Actions (`.github/workflows/publish.yml`) using **npm
+Trusted Publishing (OIDC)** — there is no long-lived npm token in this repository.
+
+### How it triggers
+
+| Trigger | Behaviour |
+| :--- | :--- |
+| Push to `main` | Publishes **only if** `package.json`'s `version` is not on the registry yet. Otherwise it exits green with "already published". |
+| Push a `v*` tag | Same, but the tag must match `package.json` (e.g. `v1.0.1` ↔ `1.0.1`) or the job fails. |
+| Manual dispatch | Actions tab → *Publish @logludo/sdk* → *Run workflow*. |
+
+Every run typechecks, rebuilds, **fails if the committed `dist/` is stale**, runs the test
+suite, and then publishes with a provenance attestation.
+
+### Release checklist
+
+```bash
+# 1. Bump the three version markers (keep them in sync!)
+#    - SDKs/JavascriptSDK/package.json        -> "version"
+#    - SDKs/JavascriptSDK/src/client.ts       -> SDK_VERSION ("js-x.y.z")
+#    - dashboard/src/lib/sdk/javascriptSdkFiles.ts -> JS_SDK_VERSION
+# 2. Rebuild and commit the artifacts
+npm run build
+git add -A && git commit -m "release: v1.0.1"
+git push                      # publishes automatically
+# (optional) git tag v1.0.1 && git push --tags
+```
+
+The workflow also pings the Autolytics Cloudflare deploy hook
+(`.github/workflows/refresh-autolytics.yml`) whenever `dist/`, `src/`, or `scripts/`
+change, so the bundled SDK used by automated integration pull requests is refreshed.
+
+> **Note — version bumps are permanent.** npm does not allow republishing an existing
+> version, and unpublishing is only possible for 72 hours. The workflow's version guard
+> turns that failure mode into a green no-op instead of a red build.
 
 ## License
 
