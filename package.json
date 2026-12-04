@@ -32,7 +32,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "node scripts/build.mjs --check",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },
   "keywords": [
     "logludo",
@@ -54,7 +55,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Logludo/JavascriptSDK.git"
+    "url": "git+https://github.com/Logludo/JavascriptSDK.git"
+  },
+  "homepage": "https://logludo.com",
+  "bugs": {
+    "url": "https://github.com/Logludo/JavascriptSDK/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }
 
